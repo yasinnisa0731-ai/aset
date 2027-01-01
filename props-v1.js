@@ -3,6 +3,7 @@
    Ukuran dan hitbox mengikuti game; file ini hanya mengganti tampilan. */
 (function(){
 'use strict';
+const BASE_URL=((document.currentScript&&document.currentScript.src)||'').replace(/[^\/]*(\?.*)?$/,'');
 let A,T,made={},okInstall=false;
 const GEO={},TEX={},P2=Math.PI*2,V3=THREE.Vector3;
 const QL=()=>A.QL(),seg=()=>[8,8,12,16][QL()];
@@ -542,6 +543,109 @@ function buildAtmos(){
   for(let i=0;i<16;i++){const m=new THREE.Mesh(wg,wm);m.rotation.x=-Math.PI/2;m.scale.set(.5+rnd()*1.1,.35+rnd()*.7,1);m.position.set((rnd()-.5)*12,.02,8-i*4.5);m.visible=false;S.add(m);atmos.wet.push(m);}
 }
 
+/* ---------- karakter musuh & bos (musuh-v1.glb) ---------- */
+const CH={},ROLEID={def:'def',tackle:'def',wall:'def',rush:'rush',keeper:'keeper',ref:'ref',boss_keeper:'boss_keeper',boss_striker:'boss_striker',boss_coach:'boss_coach'};
+let chMat=null;
+function charMat(){
+  const m=new THREE.MeshLambertMaterial({vertexColors:true,skinning:true,side:THREE.DoubleSide,color:0xc2c2c2,emissive:0x585858});
+  // bos meng-clone materialnya; hook shader harus ikut tersalin
+  const keep=o=>{o.onBeforeCompile=sh=>{sh.fragmentShader=sh.fragmentShader.replace('#include <emissivemap_fragment>','totalEmissiveRadiance*=vColor.rgb;');};
+    o.clone=function(){return keep(THREE.Material.prototype.clone.call(this));};return o;};
+  return keep(m);
+}
+function charRunner(c,role){
+  const keep=RAKA.bones;let r;
+  RAKA.bones=c.bones;
+  try{r=rakaRunner(0,c.geo,chMat||(chMat=charMat()));}finally{RAKA.bones=keep;}
+  r.mus=1;r.role=role;r.g.userData.r=r;
+  r.k=role==='boss_striker'?.84:role.indexOf('boss')===0?.9:.92;r.body.scale.setScalar(r.k);
+  if(role==='tackle'){r.L[1].rotation.x=.7;r.L[0].rotation.x=.35;r.K[0].rotation.x=-1.9;r.K[1].rotation.x=-.1;r.A[0].rotation.z=-1.3;r.A[1].rotation.z=1.3;r.E[0].rotation.x=r.E[1].rotation.x=.5;r.H.rotation.x=.9;}
+  else if(role.indexOf('boss')===0)bossPose(r,role,0,0);
+  else if(role==='ref')refPose(r,0,0);
+  else if(role!=='rush')foeIdle(r,0);
+  return r;
+}
+const bump=(x,a,b)=>x<=a||x>=b?0:Math.sin((x-a)/(b-a)*Math.PI);
+function stance(r,wide,bend){for(let i=0;i<2;i++){const d=i?-1:1;r.L[i].rotation.set(bend,0,-d*wide);r.K[i].rotation.x=-2*bend;r.F[i].rotation.x=bend;}}
+function setArm(r,i,x,z,e){const d=i?-1:1;r.A[i].rotation.set(x,0,d*z);r.E[i].rotation.set(e,0,0);}
+/* k: 0..1 = jalannya gerakan serangan (0 = tidak menyerang) */
+function bossPose(r,role,T,k){
+  rakaReset(r);r.body.scale.setScalar(r.k);
+  const br=Math.sin(T*2.6),sw=Math.sin(T*1.3),hit=k>0?bump(k,0,1):0;
+  r.C.rotation.x=.025*br;r.H.rotation.set(-.04*br,.16*sw*(1-hit),0);
+  if(role==='boss_keeper'){
+    stance(r,.16,.14+.03*br);r.body.position.y=-.03+.025*br;r.body.position.x=.07*sw;
+    setArm(r,0,.15+.08*br,.34,.55+.1*br);setArm(r,1,.15-.08*br,.34,.55-.1*br);
+    if(k>0){const wind=bump(k,0,.45),thr=bump(k,.25,1);                    // lempar: angkat ke belakang lalu ayun ke depan
+      setArm(r,1,-1.0*wind+1.9*thr+.15,.34+.5*wind,.55+1.1*wind-.3*thr);
+      setArm(r,0,1.3*hit,.5,.4);r.C.rotation.set(-.3*thr+.12*wind,.45*wind-.35*thr,0);}
+  }else if(role==='boss_striker'){
+    stance(r,.07,.05);r.body.position.y=.02*Math.abs(Math.sin(T*3.2));r.P.rotation.z=.05*sw;
+    setArm(r,0,.1*br,.16,.35);setArm(r,1,-.1*br,.16,.35);
+    if(k>0){const back=bump(k,0,.42),kick=bump(k,.25,1);                   // tendang: ayun kaki kanan
+      r.L[1].rotation.x=-.9*back+1.5*kick;r.K[1].rotation.x=-1.5*back-.15;r.F[1].rotation.x=-.3*kick;
+      r.L[0].rotation.x=.12*hit;r.K[0].rotation.x=-.3*hit;
+      setArm(r,0,1.0*kick,.16+1.1*hit,.4);setArm(r,1,-.8*kick,.16+.8*hit,.5);
+      r.C.rotation.set(.18*kick-.22*back,.3*back-.35*kick,0);r.H.rotation.x=.15*kick;}
+  }else{
+    stance(r,.09,.06);r.body.position.y=.012*br;r.body.position.x=.04*sw;
+    setArm(r,0,.35,.12,.95);setArm(r,1,.05*br,.14,.25);                   // tangan kiri memegang papan taktik
+    if(k>0){const p=Math.min(1,hit*1.8);                                  // menunjuk dan berteriak
+      setArm(r,1,.25+1.35*p,.14+.1*p,.25-.15*p);r.C.rotation.x=-.24*p;r.H.rotation.set(.12*p,0,0);
+      r.L[1].rotation.x=.3*p;r.K[1].rotation.x=-.45*p;r.body.position.y=-.06*p;}
+  }
+}
+function refPose(r,T,k){
+  rakaReset(r);r.body.scale.setScalar(r.k);
+  const br=Math.sin(T*3);
+  stance(r,.1,.08);r.body.position.y=-.01+.015*br;
+  setArm(r,0,.1+2.75*k,.18,.25);setArm(r,1,.05*br,.16,.35);      // tangan kiri mengangkat kartu merah
+  r.C.rotation.set(-.12*k,0,-.06*k);r.H.rotation.set(-.08*k+.03*br,0,0);
+}
+let chT=0;
+function charTick(dt){
+  chT+=dt;
+  if(typeof boss!=='undefined'&&boss&&boss.r&&boss.r.mus){
+    const r=boss.r;
+    if(boss.busy&&!r.wasBusy&&!(r.atk>0))r.atk=.75;
+    r.wasBusy=boss.busy;
+    if(r.atk>0)r.atk=Math.max(0,r.atk-dt);
+    bossPose(r,r.role,chT,r.atk>0?Math.max(.001,1-r.atk/.75):0);
+  }
+  if(typeof refs!=='undefined')for(const o of refs)if(o.r&&o.r.mus){o.r.up=Math.min(1,(o.r.up||0)+dt*2.2);const u=o.r.up;refPose(o.r,chT,u*u*(3-2*u));}
+}
+function installChars(){
+  if(!THREE.GLTFLoader||typeof window.runner!=='function')return;
+  const oRun=window.runner,oIdle=window.foeIdle;
+  window.runner=function(jer,sho,skn,role){
+    const id=ROLEID[role],c=id&&(CH[id+(QL()===1?'_lo':'')]||CH[id]);
+    if(!c||typeof RAKA==='undefined'||!RAKA)return oRun.apply(this,arguments);
+    try{return charRunner(c,role);}catch(e){console.error('karakter '+role,e);return oRun.apply(this,arguments);}
+  };
+  window.foeIdle=function(r,T){
+    if(!r.mus)return oIdle(r,T);
+    if(r.role==='boss_keeper'||r.role==='boss_striker'||r.role==='boss_coach'||r.role==='ref')return;
+    oIdle(r,T);
+    if(r.role==='keeper'){
+      const lean=r.g.rotation.z,k=Math.min(1,Math.abs(lean)/1.1);
+      if(k>0){for(let i=0;i<2;i++){const d=i?-1:1;                          // terbang menepis: lengan terentang ke atas
+          r.A[i].rotation.set(.35*k,0,-d*(1.75+.9*k));r.E[i].rotation.x=.45-.35*k;r.L[i].rotation.set(.3-.5*k*(i?1:-.4),0,-d*.24*(1-.5*k));r.K[i].rotation.x=-.6-(i?.5:0)*k;}
+        r.H.rotation.z=-lean*.35;}
+      else r.H.rotation.x=.1;
+    }
+  };
+  // serangan bos memicu gerakan lempar, tendang, atau tunjuk
+  ['shoot','whistle'].forEach(n=>{const f=window[n];if(typeof f!=='function')return;
+    window[n]=function(){if(typeof boss!=='undefined'&&boss&&boss.r&&boss.r.mus&&!(boss.r.atk>.35))boss.r.atk=.75;return f.apply(this,arguments);};});
+  new THREE.GLTFLoader().load(BASE_URL+'musuh-v1.glb',g=>{
+    g.scene.traverse(o=>{
+      if(!o.isSkinnedMesh)return;
+      const b=o.skeleton.bones;
+      CH[o.name]={geo:o.geometry,bones:b.map(x=>({name:x.name.replace(/_\d+$/,''),pos:x.position.clone(),parent:b.indexOf(x.parent)}))};
+    });
+  },undefined,e=>console.warn('musuh-v1.glb gagal dimuat, memakai musuh lama',e));
+}
+
 /* ---------- API untuk game ---------- */
 window.SRP={
   install(api){
@@ -553,6 +657,7 @@ window.SRP={
       set('stray2','stray');set('lobL','lob');set('lobH','lob');
       okInstall=true;this.pal(A.pal);
     }catch(e){console.error('props gagal dipasang',e);}
+    try{A=api;installChars();}catch(e){console.error('karakter gagal dipasang',e);}
   },
   make(id){if(!okInstall||!made[id])return null;try{return made[id]();}catch(e){console.error('props '+id,e);return null;}},
   bubble(m){if(!okInstall)return;const map=hexTex('hexgreen','#062b1c','#8affd0','#06d6a0');map.repeat.set(2,1);m.material=add({map,color:0xbfffe6,opacity:.42,side:THREE.FrontSide});anim(m,t=>{map.offset.x=t*.15;});m.frustumCulled=true;},
@@ -572,6 +677,7 @@ window.SRP={
     atmos.wet.forEach(m=>{m.position.z+=dx;if(m.position.z>12)m.position.z-=72;});
   },
   tick(dt,cam){
+    try{charTick(dt);}catch(e){console.error('karakter',e);}
     if(!okInstall)return;
     atmos.sky.position.copy(cam.position);
     if(atmos.rain.visible){
